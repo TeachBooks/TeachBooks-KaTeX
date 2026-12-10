@@ -194,17 +194,17 @@ def _convert_text_block(block):
             in_math = not in_math
             i += 1 if block[i] == "$" else 2
             continue
+        # Only match group openers when not in math mode
         group = re.match(r"\\text[A-Za-z]*\{|\{", block[i:])
-        if group:
+        if group and not in_math:
             stack.append(group.group())
-            if not in_math:
-                out.append(group.group())
+            out.append(group.group())
             i += len(group.group())
             continue
-        if block[i] == "}":
-            stack.pop()
-            if not in_math:
-                out.append("}")
+        if block[i] == "}" and not in_math:
+            if stack:
+                stack.pop()
+            out.append("}")
             i += 1
             continue
         if block[i] == "\\":
