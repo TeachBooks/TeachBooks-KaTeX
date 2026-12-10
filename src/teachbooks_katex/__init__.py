@@ -6,6 +6,7 @@ from sphinx.config import Config
 from sphinx.errors import ExtensionError
 
 import json5
+import re
 
 from sphinx.util import logging
 
@@ -178,6 +179,109 @@ def modify_css_attributes(
                 # The attributes dict is mutable, even though the object is immutable
                 css_file.attributes["crossorigin"] = "anonymous"
 
+def _convert_text_block(block):
+    """Convert one \\text block so math sits outside text, closing and reopening enclosing groups."""
+    stack = []  # openers of groups still open in the source, e.g. "\\text{" or "{"
+    out = []
+    in_math = False
+    i = 0
+    while i < len(block):
+        if block.startswith("\\(", i) or block.startswith("\\)", i) or block[i] == "$":
+            if in_math:
+                out.append("".join(stack))
+            else:
+                out.append("}" * len(stack))
+            in_math = not in_math
+            i += 1 if block[i] == "$" else 2
+            continue
+        group = re.match(r"\\text[A-Za-z]*\{|\{", block[i:])
+        if group:
+            stack.append(group.group())
+            if not in_math:
+                out.append(group.group())
+            i += len(group.group())
+            continue
+        if block[i] == "}":
+            stack.pop()
+            if not in_math:
+                out.append("}")
+            i += 1
+            continue
+        if block[i] == "\\":
+            out.append(block[i : i + 2])
+            i += 2
+            continue
+        out.append(block[i])
+        i += 1
+    return "".join(out)
+
+
+def replace_text_in_source(app, docname, source):
+    # Replace \text{... $...$ ...} with \text{... }...\text{ ...}
+
+    # step 1: find all occurrences of \text in source[0]
+    # (also matches \text-prefixed commands such as \textbf and \textit)
+    text_occurrences = list(re.finditer(r"\\text[A-Za-z]*", source[0]))
+
+    # step 2: for each of the occurrences find the first { after it.
+    # then use { } pair bracket counting to find the matching closing }.
+    # make a new list containing the exact string from source[0] starting
+    # from the occurrence to the matching closing }.
+    text_blocks = []
+    for occurrence in text_occurrences:
+        open_index = source[0].find("{", occurrence.end())
+        if open_index == -1:
+            continue
+        depth = 0
+        close_index = None
+        i = open_index
+        while i < len(source[0]):
+            char = source[0][i]
+            if char == "\\":
+                # skip escaped characters such as \{ and \}
+                i += 2
+                continue
+            if char == "{":
+                depth += 1
+            elif char == "}":
+                depth -= 1
+                if depth == 0:
+                    close_index = i
+                    break
+            i += 1
+        if close_index is not None:
+            text_blocks.append(source[0][occurrence.start() : close_index + 1])
+
+    # step 3: remove every text_block from text_blocks so that remaining text blocks contain matching \( and \) and/or matching $ and $. 
+    text_blocks = [
+        block
+        for block in text_blocks
+        if (
+            block.count("\\(") > 0
+            and block.count("\\(") == block.count("\\)")
+        )
+        or (
+            len(re.findall(r"(?<!\\)\$", block)) > 0
+            and len(re.findall(r"(?<!\\)\$", block)) % 2 == 0
+        )
+    ]
+
+    # Step 4: create a new list that replaces \( with } and replaces the matching \) with <command>{  , where <command> is the original \text command found.
+    # Similarly replace an odd unescaped $ with } and an even unescaped $ with  <command>{
+    # if this results in <command>{}, remove those
+
+    replaced_blocks = []
+    for block in text_blocks:
+        command = re.match(r"\\text[A-Za-z]*", block).group()
+        converted = _convert_text_block(block)
+        while command + "{}" in converted:
+            converted = converted.replace(command + "{}", "")
+        replaced_blocks.append(converted)
+
+    # step 5: perform the replacements 
+    for original, replacement in zip(text_blocks, replaced_blocks):
+        source[0] = source[0].replace(original, replacement, 1)
+
 
 def setup(app: Sphinx):
     # Port MathJax and add KaTeX settings
@@ -194,5 +298,7 @@ def setup(app: Sphinx):
     app.connect("html-page-context", modify_css_attributes)
     # Add config values
     app.add_config_value("teachbooks_katex", {}, "env")
+    # add a replacer function for source code containing math inside \text commands
+    app.connect('source-read', replace_text_in_source)
 
     return {}
