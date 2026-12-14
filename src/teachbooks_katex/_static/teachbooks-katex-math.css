@@ -70,6 +70,7 @@ span.katex span.mord.text {
     font-style: normal;
     font-weight: 400;
     font-size: 83%;
+    font-family: var(--pst-font-family-base) !important; /* This assumes pydata sphinx theme or a derivative*/
 }
 
 /* make sure overflow works horizontally */
