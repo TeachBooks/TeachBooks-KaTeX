@@ -78,3 +78,8 @@ div.math {
     overflow-x: auto !important;
     flex-direction: row;
 }
+
+/* give math without a number more space */
+div.math:not(:has(> span.eqno)) {
+  padding-right: 0px;
+}
