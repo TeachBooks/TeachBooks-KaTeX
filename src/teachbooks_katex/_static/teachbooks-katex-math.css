@@ -76,4 +76,5 @@ span.katex span.mord.text {
 /* make sure overflow works horizontally */
 div.math {
     overflow-x: auto !important;
+    flex-direction: row;
 }
