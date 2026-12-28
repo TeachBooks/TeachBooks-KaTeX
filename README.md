@@ -57,8 +57,6 @@ If `teachbooks_katex.show_warnings` is `true`, warnings on
 
 - lazy loading;
 
-- MathJax3 macros that result in unsupported KaTeX syntax;
-
 - unprocessed MathJax3 settings;
 
 are shown if applicable.
@@ -85,7 +83,7 @@ Some existing MathJax settings will be automatically ported to KaTeX settings fr
 | MathJax setting | Status | KaTeX result |
 | --- | --- | --- |
 | `chtml.mtextInheritFont` | Supported | Sets `katex_inherit_font = True`. |
-| `tex.macros` | Supported (with warnings for some macros) | Added to `katex_options.macros`; macros already defined by KaTeX are not overridden. Macros with an optional argument or template strings are ported as-is and produce a warning, since KaTeX does not support them. |
+| `tex.macros` | Supported | Added to `katex_options.macros`; macros already defined by KaTeX are not overridden. |
 | `loader.load` with `ui/lazy` | Not supported | Ignored, with a warning. |
 | Any other setting | Not supported | Left unprocessed, with a warning listing it. |
 
@@ -98,13 +96,6 @@ When `show_warnings` is `true`, you may see warnings like:
 [TeachBooks-KaTeX] KaTeX does not (yet) support lazy-loading.
 If you would like to have this option, please raise an issue or open a pull request.
 Alternatively, consider setting `config.katex_prerender = true` and install `node.js`.
-```
-
-**Macro with optional argument:**
-```
-[TeachBooks-KaTeX] Found macro with an optional argument.
-Currently such macros are not possible with KaTeX.
-Replace the use of `\myMacro[#1]{#2}{#3}` with `\myMacro{#1}{#2}{#3}`.
 ```
 
 **Unprocessed settings:**

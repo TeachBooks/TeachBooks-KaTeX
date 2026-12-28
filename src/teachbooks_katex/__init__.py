@@ -23,6 +23,20 @@ DEFAULT_MACROS = {
 
 DEFAULT_SETTINGS = {"show_warnings": True}
 
+def consume_unused_args(body, num_args):
+    """Make KaTeX read all `num_args` arguments, also those `body` does not use.
+
+    KaTeX counts the arguments of a string macro from the `#n` in its text.
+    """
+    used = body.replace("##", "")
+    gobble = "".join(
+        f"\\@firstoftwo{{}}{{#{n}}}"  # expands to nothing
+        for n in range(1, num_args + 1)
+        if f"#{n}" not in used
+    )
+    return gobble + body
+
+
 def port_and_set_config(app: Sphinx, config: Config):
     app.teachbooks_templates = []  # moved to app.env at builder-inited
     # Load settings for this extension
@@ -111,6 +125,9 @@ def port_and_set_config(app: Sphinx, config: Config):
                                 command_wo_opt = command[0].replace("#1",command[2])
                                 for arg in range(2,command[1]+1):
                                     command_wo_opt = command_wo_opt.replace(f"#{arg}",f"#{arg-1}")
+                                command_wo_opt = consume_unused_args(
+                                    command_wo_opt, command[1] - 1
+                                )
                                 command_w_opt = command[0]
                                 for arg in range(1,command[1]+1):
                                     command_w_opt = command_w_opt.replace(f"#{arg}",f"##{arg}")
@@ -130,17 +147,23 @@ def port_and_set_config(app: Sphinx, config: Config):
                                 new_command = name
                                 for i in range(command[1]):
                                     new_command += f"{{#{i + 1}}}"
-                                full_command = name + command[2][0]
+                                full_command = name + (command[2][0] or "")
                                 for i in range(command[1]):
                                     full_command += f"#{i + 1}"
-                                    full_command += command[2][i + 1]
-                                command = command[0]
+                                    full_command += command[2][i + 1] or ""
+                                command = consume_unused_args(command[0], command[1])
                                 # katex defined macros take precedence
                                 if name not in katex_options["macros"]:
                                     katex_options["macros"][str(name)] = command
                                     app.teachbooks_templates.append(
                                         (full_command, new_command)
                                     )
+                        else:
+                            # katex defined macros take precedence
+                            if name not in katex_options["macros"]:
+                                katex_options["macros"][str(name)] = consume_unused_args(
+                                    command[0], command[1]
+                                )
                     else: # regular no opt, no template command
                         # katex defined macros take precedence
                         if name not in katex_options["macros"]:
@@ -364,7 +387,11 @@ def replace(text, template, replacement):
     out, done = [], 0
     while (start := text.find(parts[0], done)) != -1:
         head_end = start + len(parts[0])
-        found = match_at(text, head_end, parts)
+        # \abc must not match the start of a longer name such as \abcd
+        longer_name = re.fullmatch(r"\\[A-Za-z]+", parts[0]) and re.match(
+            r"[A-Za-z]", text[head_end:]
+        )
+        found = None if longer_name else match_at(text, head_end, parts)
         if found is None:  # not a full match: leave it as it is
             out.append(text[done:head_end])
             done = head_end
