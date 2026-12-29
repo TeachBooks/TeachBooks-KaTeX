@@ -139,7 +139,6 @@ Keep in mind that:
 - `\newcommand` fails for a name that already exists, including a name defined earlier on the same page. Use `\renewcommand` or `\def` to redefine it. A `\newcommand` with a default value for an optional argument does not check this.
 - `\renewcommand` fails for a name that does not exist yet.
 - `\newenvironment` is not supported.
-- Doing this creates additional whitespace in your rendered document.
 
 To keep definitions local to the formula that contains them, as in plain KaTeX, set:
 
