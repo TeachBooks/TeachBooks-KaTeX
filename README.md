@@ -115,10 +115,40 @@ Furthermore, the following changes are made compared to the defaults from [sphin
 | --- | --- | --- | --- |
 | `katex_options.trust` | `False` | `True` | Enables KaTeX commands starting with `html`, such as `\htmlClass` for custom styling. |
 | `katex_options.strict` | `True` | `False` | Disables stopping on rendering errors or warnings, allowing builds to continue even if some math fails to render. |
+| `katex_options.globalGroup` | `False` | `True` | Makes macros defined in math available in later math on the same page, as with MathJax. See [Macros defined in math](#macros-defined-in-math). |
 | `katex_options.macros.\class` | Not defined | `\htmlClass{#1}{#2}` | Provides a MathJax-compatible `\class` macro for adding CSS classes to math expressions. |
 | `katex_custom_css` | CSS provided by [sphinxcontrib.katex](https://sphinxcontrib-katex.readthedocs.io/) | `teachbooks-katex-math.css` (if not overridden by user in Sphinx configuration.) | Loads TeachBooks-specific styling for mathematics rendering. User values are not overridden. |
 
 These defaults can be overridden by adding options from [sphinxcontrib.katex](https://sphinxcontrib-katex.readthedocs.io/) in your Sphinx configuration.
+
+### Macros defined in math
+
+Because `globalGroup` is enabled, a macro defined with `\def`, `\newcommand` or `\renewcommand` can be used in all later math on the same page, with and without `katex_prerender`:
+
+````markdown
+```{math}
+\newcommand{\op}[2][\sin]{#1\left(#2\right)}
+```
+
+Later on the same page: $\op{x}$ and $\op[\cos]{x}$.
+````
+
+Keep in mind that:
+
+- A definition has to come before the math that uses it, and it is not available on other pages. For macros used on several pages, use `mathjax3_config.tex.macros` or `katex_options.macros`.
+- `\newcommand` fails for a name that already exists, including a name defined earlier on the same page. Use `\renewcommand` or `\def` to redefine it. A `\newcommand` with a default value for an optional argument does not check this.
+- `\renewcommand` fails for a name that does not exist yet.
+- `\newenvironment` is not supported.
+- Doing this creates additional whitespace in your rendered document.
+
+To keep definitions local to the formula that contains them, as in plain KaTeX, set:
+
+```
+sphinx:
+  config:
+    katex_options:
+      globalGroup: false
+```
 
 ## Contribute
 

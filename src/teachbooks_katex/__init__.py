@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_OPTIONS = {
     "trust": True,  # to enable commands starting with `html`
     "strict": False,  # to disable stopping on errors/warnings
+    "globalGroup": True,  # to share macros defined in math within a page
 }
 
 DEFAULT_MACROS = {
