@@ -15,6 +15,7 @@ logger = logging.getLogger(__name__)
 DEFAULT_OPTIONS = {
     "trust": True,  # to enable commands starting with `html`
     "strict": False,  # to disable stopping on errors/warnings
+    "globalGroup": True,  # to share macros defined in math within a page
 }
 
 DEFAULT_MACROS = {
@@ -23,8 +24,22 @@ DEFAULT_MACROS = {
 
 DEFAULT_SETTINGS = {"show_warnings": True}
 
+def consume_unused_args(body, num_args):
+    """Make KaTeX read all `num_args` arguments, also those `body` does not use.
+
+    KaTeX counts the arguments of a string macro from the `#n` in its text.
+    """
+    used = body.replace("##", "")
+    gobble = "".join(
+        f"\\@firstoftwo{{}}{{#{n}}}"  # expands to nothing
+        for n in range(1, num_args + 1)
+        if f"#{n}" not in used
+    )
+    return gobble + body
+
 
 def port_and_set_config(app: Sphinx, config: Config):
+    app.teachbooks_templates = []  # moved to app.env at builder-inited
     # Load settings for this extension
     settings = config.teachbooks_katex
     if not isinstance(settings, dict):
@@ -105,40 +120,55 @@ def port_and_set_config(app: Sphinx, config: Config):
                     if isinstance(command, list):
                         if len(command) > 2:
                             if not isinstance(command[2], list):
-                                full_command = name + "[#1]"
-                                for i in range(command[1] - 1):
-                                    full_command += f"{{#{i + 2}}}"
-                                new_command = full_command.replace("[#1]", "{#1}")
-                                if settings["show_warnings"]:
-                                    logger.warning(
-                                        "[TeachBooks-KaTeX] Found macro with an "
-                                        "optional argument. "
-                                        "Currently such macros are not possible "
-                                        "with KaTeX. "
-                                        f"Replace the use of `{full_command}` "
-                                        f"with `{new_command}`."
-                                    )
+                                # Command with optional argument
+                                # So construct 3 new arguments to handle this
+                                command_wo_opt_name = name + "WOOpt"
+                                command_wo_opt = command[0].replace("#1",command[2])
+                                for arg in range(2,command[1]+1):
+                                    command_wo_opt = command_wo_opt.replace(f"#{arg}",f"#{arg-1}")
+                                command_wo_opt = consume_unused_args(
+                                    command_wo_opt, command[1] - 1
+                                )
+                                command_w_opt = command[0]
+                                for arg in range(1,command[1]+1):
+                                    command_w_opt = command_w_opt.replace(f"#{arg}",f"##{arg}")
+                                head = f"\\def{name}Args[##1]"
+                                for arg in range(2,command[1]+1):
+                                    head += f"##{arg}"
+                                command_w_opt = head+f"{{{command_w_opt}}}{name}Args#1"
+                                command_w_opt_name = name + "WOpt"
+                                command = f"\\@ifnextchar[{command_w_opt_name}{command_wo_opt_name}"
+                                # katex defined macros take precedence
+                                if name not in katex_options["macros"]:
+                                    katex_options["macros"][str(name)] = command
+                                    katex_options["macros"][str(command_w_opt_name)] = command_w_opt
+                                    katex_options["macros"][str(command_wo_opt_name)] = command_wo_opt
                             else:
+                                # Command with template strings
                                 new_command = name
                                 for i in range(command[1]):
                                     new_command += f"{{#{i + 1}}}"
-                                full_command = name + command[2][0]
+                                full_command = name + (command[2][0] or "")
                                 for i in range(command[1]):
                                     full_command += f"#{i + 1}"
-                                    full_command += command[2][i + 1]
-                                if settings["show_warnings"]:
-                                    logger.warning(
-                                        "[TeachBooks-KaTeX] Found macro with "
-                                        "template strings. "
-                                        "Currently such macros are not possible "
-                                        "with KaTeX. "
-                                        f"Replace the use of `{full_command}` "
-                                        f"with `{new_command}`."
+                                    full_command += command[2][i + 1] or ""
+                                command = consume_unused_args(command[0], command[1])
+                                # katex defined macros take precedence
+                                if name not in katex_options["macros"]:
+                                    katex_options["macros"][str(name)] = command
+                                    app.teachbooks_templates.append(
+                                        (full_command, new_command)
                                     )
-                        command = command[0]
-                    # katex defined macros take precedence
-                    if name not in katex_options["macros"]:
-                        katex_options["macros"][str(name)] = command
+                        else:
+                            # katex defined macros take precedence
+                            if name not in katex_options["macros"]:
+                                katex_options["macros"][str(name)] = consume_unused_args(
+                                    command[0], command[1]
+                                )
+                    else: # regular no opt, no template command
+                        # katex defined macros take precedence
+                        if name not in katex_options["macros"]:
+                            katex_options["macros"][str(name)] = command
                 # register handling of "tex.macros"
                 mathjax3_original["tex"].pop("macros", None)
             # clean up "tex"
@@ -292,6 +322,10 @@ def setup(app: Sphinx):
     app.connect("config-inited", port_and_set_config, priority=10000000000000000000)
     # Enable sphinxcontrib.katex
     app.setup_extension("sphinxcontrib.katex")
+    # create a registry for replacements of templated macros
+    app.connect("builder-inited", init_registry, priority=100)
+    # Make sure the registry of templated macros is current
+    app.connect("env-get-outdated", get_outdated)
     # Copy our own custom KaTeX CSS for TeachBooks
     app.connect("build-finished", copy_custom_assets)
     # Add crossorigin='anonymous' to the KaTeX remote CSS
@@ -300,5 +334,107 @@ def setup(app: Sphinx):
     app.add_config_value("teachbooks_katex", {}, "env")
     # add a replacer function for source code containing math inside \text commands
     app.connect('source-read', replace_text_in_source)
+    # replace templated macros
+    app.connect("source-read", on_source_read)
 
     return {}
+
+def match_at(text, pos, parts):
+    """Match the rest of a template at pos. Return (args, end) or None."""
+    args = {}
+    for number, literal in zip(parts[1::2], parts[2::2]):
+        if not literal:  # undelimited parameter
+            start = re.compile(r"\s*").match(text, pos).end()
+            pos = take_one(text, start)
+            if pos is None:
+                return None
+            args[number] = strip_braces(text[start:pos])
+            continue
+        start, depth = pos, 0
+        while pos < len(text):
+            if depth == 0 and text.startswith(literal, pos):
+                break
+            if text[pos] == "\\":
+                pos += 2  # skip \{, \} and the start of commands
+                continue
+            if text[pos] == "{":
+                depth += 1
+            elif text[pos] == "}":
+                depth -= 1
+                if depth < 0:
+                    return None
+            pos += 1
+        else:
+            return None
+        args[number] = strip_braces(text[start:pos])
+        pos += len(literal)
+    return args, pos
+
+
+def strip_braces(arg):
+    """Like TeX, drop braces that enclose the whole argument."""
+    if not (arg.startswith("{") and arg.endswith("}")):
+        return arg
+    depth = 0
+    for token in re.finditer(r"\\.|[{}]", arg, re.S):
+        depth += {"{": 1, "}": -1}.get(token[0], 0)
+        if depth == 0 and token.end() < len(arg):
+            return arg  # e.g. {a}+{b}
+    return arg[1:-1]
+
+
+def replace(text, template, replacement):
+    parts = re.split(r"#(\d)", template)
+    out, done = [], 0
+    while (start := text.find(parts[0], done)) != -1:
+        head_end = start + len(parts[0])
+        # \abc must not match the start of a longer name such as \abcd
+        longer_name = re.fullmatch(r"\\[A-Za-z]+", parts[0]) and re.match(
+            r"[A-Za-z]", text[head_end:]
+        )
+        found = None if longer_name else match_at(text, head_end, parts)
+        if found is None:  # not a full match: leave it as it is
+            out.append(text[done:head_end])
+            done = head_end
+            continue
+        args, end = found
+        args = {n: replace(a, template, replacement) for n, a in args.items()}
+        out.append(text[done:start])
+        out.append(re.sub(r"#(\d)", lambda m: args[m[1]], replacement))
+        done = end
+    out.append(text[done:])
+    return "".join(out)
+
+
+def register(env, template, replacement):
+    env.source_replacements.append((template, replacement))
+
+
+def init_registry(app):
+    env = app.env
+    env.source_replacements_old = getattr(env, "source_replacements", [])
+    env.source_replacements = []
+    for template, replacement in app.teachbooks_templates:
+        register(env, template, replacement)
+
+
+def get_outdated(app, env, added, changed, removed):
+    if env.source_replacements != env.source_replacements_old:
+        return env.found_docs  # rules changed: re-read everything
+    return []
+
+
+def on_source_read(app, docname, source):
+    for template, replacement in app.env.source_replacements:
+        source[0] = replace(source[0], template, replacement)
+
+def take_one(text, pos):
+    """End of the next token or {group}, as TeX reads an undelimited argument."""
+    token = re.compile(r"\\[A-Za-z]+|\\.|.", re.S)
+    depth = 0
+    while m := token.match(text, pos):
+        depth += {"{": 1, "}": -1}.get(m[0], 0)
+        pos = m.end()
+        if depth <= 0:
+            return pos if depth == 0 else None
+    return None

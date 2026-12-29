@@ -57,8 +57,6 @@ If `teachbooks_katex.show_warnings` is `true`, warnings on
 
 - lazy loading;
 
-- MathJax3 macros that result in unsupported KaTeX syntax;
-
 - unprocessed MathJax3 settings;
 
 are shown if applicable.
@@ -85,7 +83,7 @@ Some existing MathJax settings will be automatically ported to KaTeX settings fr
 | MathJax setting | Status | KaTeX result |
 | --- | --- | --- |
 | `chtml.mtextInheritFont` | Supported | Sets `katex_inherit_font = True`. |
-| `tex.macros` | Supported (with warnings for some macros) | Added to `katex_options.macros`; macros already defined by KaTeX are not overridden. Macros with an optional argument or template strings are ported as-is and produce a warning, since KaTeX does not support them. |
+| `tex.macros` | Supported | Added to `katex_options.macros`; macros already defined by KaTeX are not overridden. |
 | `loader.load` with `ui/lazy` | Not supported | Ignored, with a warning. |
 | Any other setting | Not supported | Left unprocessed, with a warning listing it. |
 
@@ -98,13 +96,6 @@ When `show_warnings` is `true`, you may see warnings like:
 [TeachBooks-KaTeX] KaTeX does not (yet) support lazy-loading.
 If you would like to have this option, please raise an issue or open a pull request.
 Alternatively, consider setting `config.katex_prerender = true` and install `node.js`.
-```
-
-**Macro with optional argument:**
-```
-[TeachBooks-KaTeX] Found macro with an optional argument.
-Currently such macros are not possible with KaTeX.
-Replace the use of `\myMacro[#1]{#2}{#3}` with `\myMacro{#1}{#2}{#3}`.
 ```
 
 **Unprocessed settings:**
@@ -124,10 +115,39 @@ Furthermore, the following changes are made compared to the defaults from [sphin
 | --- | --- | --- | --- |
 | `katex_options.trust` | `False` | `True` | Enables KaTeX commands starting with `html`, such as `\htmlClass` for custom styling. |
 | `katex_options.strict` | `True` | `False` | Disables stopping on rendering errors or warnings, allowing builds to continue even if some math fails to render. |
+| `katex_options.globalGroup` | `False` | `True` | Makes macros defined in math available in later math on the same page, as with MathJax. See [Macros defined in math](#macros-defined-in-math). |
 | `katex_options.macros.\class` | Not defined | `\htmlClass{#1}{#2}` | Provides a MathJax-compatible `\class` macro for adding CSS classes to math expressions. |
 | `katex_custom_css` | CSS provided by [sphinxcontrib.katex](https://sphinxcontrib-katex.readthedocs.io/) | `teachbooks-katex-math.css` (if not overridden by user in Sphinx configuration.) | Loads TeachBooks-specific styling for mathematics rendering. User values are not overridden. |
 
 These defaults can be overridden by adding options from [sphinxcontrib.katex](https://sphinxcontrib-katex.readthedocs.io/) in your Sphinx configuration.
+
+### Macros defined in math
+
+Because `globalGroup` is enabled, a macro defined with `\def`, `\newcommand` or `\renewcommand` can be used in all later math on the same page, with and without `katex_prerender`:
+
+````markdown
+```{math}
+\newcommand{\op}[2][\sin]{#1\left(#2\right)}
+```
+
+Later on the same page: $\op{x}$ and $\op[\cos]{x}$.
+````
+
+Keep in mind that:
+
+- A definition has to come before the math that uses it, and it is not available on other pages. For macros used on several pages, use `mathjax3_config.tex.macros` or `katex_options.macros`.
+- `\newcommand` fails for a name that already exists, including a name defined earlier on the same page. Use `\renewcommand` or `\def` to redefine it. A `\newcommand` with a default value for an optional argument does not check this.
+- `\renewcommand` fails for a name that does not exist yet.
+- `\newenvironment` is not supported.
+
+To keep definitions local to the formula that contains them, as in plain KaTeX, set:
+
+```
+sphinx:
+  config:
+    katex_options:
+      globalGroup: false
+```
 
 ## Contribute
 
