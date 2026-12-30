@@ -14,7 +14,7 @@ authors = [
 dependencies = [
     "sphinx",
     # waiting for merge of https://github.com/hagenw/sphinxcontrib-katex/pull/146
-    "sphinxcontrib.katex @ git+https://github.com/TeachBooks/sphinxcontrib-katex@2f0a329"
+    "sphinxcontrib.katex @ git+https://github.com/TeachBooks/sphinxcontrib-katex@097d687"
 ]
 
 requires-python = ">=3.11"
