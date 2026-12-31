@@ -17,19 +17,19 @@ DEFAULT_OPTIONS = {
     "strict": False,  # to disable stopping on errors/warnings
     "globalGroup": True,  # to share macros defined in math within a page
     "delimiters": [
-  {"left": "$$", "right": "$$", "display": True},
-  {"left": "\\(", "right": "\\)", "display": False},
-  {"left": "\\begin{equation}", "right": "\\end{equation}", "display": True},
-  {"left": "\\begin{align}", "right": "\\end{align}", "display": True},
-  {"left": "\\begin{alignat}", "right": "\\end{alignat}", "display": True},
-  {"left": "\\begin{gather}", "right": "\\end{gather}", "display": True},
-  {"left": "\\begin{CD}", "right": "\\end{CD}", "display": True},
-  {"left": "\\[", "right": "\\]", "display": True},
-  {"left": "$", "right": "$", "display": False},
-  {"left": "\\begin{align*}", "right": "\\end{align*}", "display": True},
-  {"left": "\\begin{equation*}", "right": "\\end{equation*}", "display": True},
-  {"left": "\\begin{alignat*}", "right": "\\end{alignat*}", "display": True},
-  {"left": "\\begin{gather*}", "right": "\\end{gather*}", "display": True}
+        {"left": "$$", "right": "$$", "display": True},
+        {"left": "\\(", "right": "\\)", "display": False},
+        {"left": "\\begin{equation}", "right": "\\end{equation}", "display": True},
+        {"left": "\\begin{align}", "right": "\\end{align}", "display": True},
+        {"left": "\\begin{alignat}", "right": "\\end{alignat}", "display": True},
+        {"left": "\\begin{gather}", "right": "\\end{gather}", "display": True},
+        {"left": "\\begin{CD}", "right": "\\end{CD}", "display": True},
+        {"left": "\\[", "right": "\\]", "display": True},
+        {"left": "$", "right": "$", "display": False},
+        {"left": "\\begin{align*}", "right": "\\end{align*}", "display": True},
+        {"left": "\\begin{equation*}", "right": "\\end{equation*}", "display": True},
+        {"left": "\\begin{alignat*}", "right": "\\end{alignat*}", "display": True},
+        {"left": "\\begin{gather*}", "right": "\\end{gather*}", "display": True}
     ]
 }
 
@@ -52,6 +52,26 @@ def consume_unused_args(body, num_args):
     )
     return gobble + body
 
+
+def disable_patch(app: Sphinx, config: Config):
+    # check whether jupyterbook_patches is loaded as an extension
+    # if is is loaded, make sure the "mathjax" patch is disabled
+    jupyterbook_patches = "jupyterbook_patches" in app.extensions
+    if jupyterbook_patches:
+        # get the config value, if present, ensuring a dict
+        patch_config = config.patch_config
+        if not isinstance(patch_config, dict):
+            patch_config = dict()
+        # get originally disabled patches
+        if "disabled-patches" in patch_config:
+            disabled_patches = patch_config["disabled-patches"]
+        else:
+            disabled_patches = []
+        # add mathjax patch to disabled patches
+        if "mathjax" not in disabled_patches:
+            disabled_patches.append("mathjax")
+            patch_config["disabled-patches"] = disabled_patches
+            config.patch_config = patch_config
 
 def port_and_set_config(app: Sphinx, config: Config):
     app.teachbooks_templates = []  # moved to app.env at builder-inited
@@ -335,6 +355,9 @@ def setup(app: Sphinx):
     # Want to convert as many MathJax settings from other extensions
     # So very low priority
     app.connect("config-inited", port_and_set_config, priority=10000000000000000000)
+    # However, jupyterbook-patches has a patch `mathjax` that must be disabled, as it is not needed anymore
+    # This has to occur as early as possible, as patches hooks into config-inited too
+    app.connect("config-inited", disable_patch, priority=-10000000000000000000)
     # Enable sphinxcontrib.katex
     app.setup_extension("sphinxcontrib.katex")
     # create a registry for replacements of templated macros
