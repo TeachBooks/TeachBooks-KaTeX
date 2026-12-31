@@ -4,6 +4,7 @@ from sphinx.application import Sphinx
 from sphinx.util.fileutil import copy_asset_file
 from sphinx.config import Config
 from sphinx.errors import ExtensionError
+from sphinxcontrib.katex import copy_file, write_katex_autorenderer_file, filename_autorenderer
 
 import json5
 import re
@@ -16,6 +17,22 @@ DEFAULT_OPTIONS = {
     "trust": True,  # to enable commands starting with `html`
     "strict": False,  # to disable stopping on errors/warnings
     "globalGroup": True,  # to share macros defined in math within a page
+    "throwOnError": False,  # to render math containing errors the same for non-prerendering and prerendering.
+    "delimiters": [
+        {"left": "$$", "right": "$$", "display": True},
+        {"left": "\\(", "right": "\\)", "display": False},
+        {"left": "\\begin{equation}", "right": "\\end{equation}", "display": True},
+        {"left": "\\begin{align}", "right": "\\end{align}", "display": True},
+        {"left": "\\begin{alignat}", "right": "\\end{alignat}", "display": True},
+        {"left": "\\begin{gather}", "right": "\\end{gather}", "display": True},
+        {"left": "\\begin{CD}", "right": "\\end{CD}", "display": True},
+        {"left": "\\[", "right": "\\]", "display": True},
+        {"left": "$", "right": "$", "display": False},
+        {"left": "\\begin{align*}", "right": "\\end{align*}", "display": True},
+        {"left": "\\begin{equation*}", "right": "\\end{equation*}", "display": True},
+        {"left": "\\begin{alignat*}", "right": "\\end{alignat*}", "display": True},
+        {"left": "\\begin{gather*}", "right": "\\end{gather*}", "display": True}
+    ]
 }
 
 DEFAULT_MACROS = {
@@ -37,6 +54,26 @@ def consume_unused_args(body, num_args):
     )
     return gobble + body
 
+
+def disable_patch(app: Sphinx, config: Config):
+    # check whether jupyterbook_patches is loaded as an extension
+    # if is is loaded, make sure the "mathjax" patch is disabled
+    jupyterbook_patches = "jupyterbook_patches" in app.extensions
+    if jupyterbook_patches:
+        # get the config value, if present, ensuring a dict
+        patch_config = config.patch_config
+        if not isinstance(patch_config, dict):
+            patch_config = dict()
+        # get originally disabled patches
+        if "disabled-patches" in patch_config:
+            disabled_patches = patch_config["disabled-patches"]
+        else:
+            disabled_patches = []
+        # add mathjax patch to disabled patches
+        if "mathjax" not in disabled_patches:
+            disabled_patches.append("mathjax")
+            patch_config["disabled-patches"] = disabled_patches
+            config.patch_config = patch_config
 
 def port_and_set_config(app: Sphinx, config: Config):
     app.teachbooks_templates = []  # moved to app.env at builder-inited
@@ -183,8 +220,32 @@ def port_and_set_config(app: Sphinx, config: Config):
             "\nIf you would like to have (some of) these options processed, "
             "please raise an issue or open a pull request."
         )
+
     return
 
+def _fix_thebe_prerender_combo(app: Sphinx):
+    
+    # To support Thebe-generated math and trigger KaTeX,
+    # KaTeX should also be added as js scripts and such when
+    # katex_prerender is true.
+    # sphinxcontrib-katex does not do this, so the next lines are 
+    # based on that package
+    
+    if app.config.katex_prerender:
+        old_js_add = getattr(app, 'add_javascript', None)
+        add_js = getattr(app, 'add_js_file', old_js_add)
+        # KaTeX JS
+        add_js(app.config.katex_js_path)
+        copy_file(app, app.config.katex_js_path)
+        # KaTeX auto-renderer
+        add_js(app.config.katex_autorender_path)
+        copy_file(app, app.config.katex_autorender_path)
+        # Automatic math rendering and custom CSS
+        # https://github.com/KaTeX/KaTeX/blob/main/contrib/auto-render/README.md
+        write_katex_autorenderer_file(app, filename_autorenderer)
+        add_js(filename_autorenderer)
+
+    return
 
 def copy_custom_assets(app: Sphinx, exc: Exception | None) -> None:
     # Only copy when building HTML and if the build succeeded
@@ -320,6 +381,13 @@ def setup(app: Sphinx):
     # Want to convert as many MathJax settings from other extensions
     # So very low priority
     app.connect("config-inited", port_and_set_config, priority=10000000000000000000)
+    # However, jupyterbook-patches has a patch `mathjax` that must be disabled, as it is not needed anymore
+    # This has to occur as early as possible, as patches hooks into config-inited too
+    app.connect("config-inited", disable_patch, priority=-10000000000000000000)
+    # Ensure Thebe generated math can find KaTeX
+    # uses settings from sphinxcontrib.katex from builder-inited
+    # so delay a while
+    app.connect("builder-inited", _fix_thebe_prerender_combo, priority=10000000000000000000) 
     # Enable sphinxcontrib.katex
     app.setup_extension("sphinxcontrib.katex")
     # create a registry for replacements of templated macros
@@ -336,7 +404,7 @@ def setup(app: Sphinx):
     app.connect('source-read', replace_text_in_source)
     # replace templated macros
     app.connect("source-read", on_source_read)
-
+    
     return {}
 
 def match_at(text, pos, parts):
@@ -428,6 +496,9 @@ def on_source_read(app, docname, source):
     for template, replacement in app.env.source_replacements:
         source[0] = replace(source[0], template, replacement)
 
+    # also replace {align} with {align*}
+    source[0] = tidy_align(add_notag(source[0]))
+
 def take_one(text, pos):
     """End of the next token or {group}, as TeX reads an undelimited argument."""
     token = re.compile(r"\\[A-Za-z]+|\\.|.", re.S)
@@ -438,3 +509,66 @@ def take_one(text, pos):
         if depth <= 0:
             return pos if depth == 0 else None
     return None
+
+# Order matters: "\\" must be tried before other backslash sequences
+TOKEN = re.compile(r"""
+      \\\\\*?(?:\[[^\]]*\])?      # row break: \\, \\*, \\[2ex]
+    | \\(?:begin|end)\{[^}]*\}    # \begin{...} and \end{...}
+    | \\[a-zA-Z]+                 # other commands
+    | \\.                         # escaped characters: \%, \{, \}
+    | %[^\n]*                     # comments
+    | [{}]                        # braces
+""", re.VERBOSE)
+
+def add_notag(source):
+    insert_at = []          # positions where \notag should go
+    in_align = False
+    pos = 0
+
+    for m in TOKEN.finditer(source):
+        # Plain text between the previous token and this one
+        if in_align:
+            text = source[pos:m.start()].rstrip()
+            if text.strip():
+                row_end = pos + len(text)
+        pos = m.end()
+        tok = m.group()
+
+        if tok.startswith("%"):
+            continue
+
+        if not in_align:
+            if tok == r"\begin{align}":
+                in_align = True
+                depth, row_end, numbered_ok = 0, None, False
+            continue
+
+        # A row ends at a top-level \\ or at \end{align}
+        if depth == 0 and (tok.startswith(r"\\") or tok == r"\end{align}"):
+            if row_end is not None and not numbered_ok:
+                insert_at.append(row_end)
+            row_end, numbered_ok = None, False
+            in_align = tok != r"\end{align}"
+            continue
+
+        if tok == "{" or tok.startswith(r"\begin{"):
+            depth += 1
+        elif tok == "}" or tok.startswith(r"\end{"):
+            depth -= 1
+        elif tok in (r"\notag", r"\nonumber", r"\tag"):
+            numbered_ok = True      # leave this row alone
+        row_end = m.end()
+
+    if in_align:
+        raise ValueError(r"\begin{align} without matching \end{align}")
+
+    # Insert from the back so earlier positions stay valid
+    for i in reversed(insert_at):
+        source = source[:i] + r" \notag" + source[i:]
+    return source
+
+def tidy_align(source):
+    def clean(m):
+        block = re.sub(r"\n\s*\n", "\n", m.group())            # blank lines
+        return re.sub(r"\\\\\s*(?=\\end\{align\})", "", block)  # final \\
+    return re.sub(r"\\begin\{align\}.*?\\end\{align\}", clean, source, flags=re.DOTALL)
