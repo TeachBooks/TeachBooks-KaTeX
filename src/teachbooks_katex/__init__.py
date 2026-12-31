@@ -16,6 +16,7 @@ DEFAULT_OPTIONS = {
     "trust": True,  # to enable commands starting with `html`
     "strict": False,  # to disable stopping on errors/warnings
     "globalGroup": True,  # to share macros defined in math within a page
+    "throwOnError": False,  # to render math containing errors the same for non-prerendering and prerendering.
     "delimiters": [
         {"left": "$$", "right": "$$", "display": True},
         {"left": "\\(", "right": "\\)", "display": False},
