@@ -116,6 +116,7 @@ Furthermore, the following changes are made compared to the defaults from [sphin
 | `katex_options.trust` | `False` | `True` | Enables KaTeX commands starting with `html`, such as `\htmlClass` for custom styling. |
 | `katex_options.strict` | `True` | `False` | Disables stopping on rendering errors or warnings, allowing builds to continue even if some math fails to render. |
 | `katex_options.globalGroup` | `False` | `True` | Makes macros defined in math available in later math on the same page, as with MathJax. See [Macros defined in math](#macros-defined-in-math). |
+| `katex_options.delimiters` | Not defined | See [Default delimiters](#default-delimiters) | Enables many  |
 | `katex_options.macros.\class` | Not defined | `\htmlClass{#1}{#2}` | Provides a MathJax-compatible `\class` macro for adding CSS classes to math expressions. |
 | `katex_custom_css` | CSS provided by [sphinxcontrib.katex](https://sphinxcontrib-katex.readthedocs.io/) | `teachbooks-katex-math.css` (if not overridden by user in Sphinx configuration.) | Loads TeachBooks-specific styling for mathematics rendering. User values are not overridden. |
 
@@ -148,6 +149,32 @@ sphinx:
     katex_options:
       globalGroup: false
 ```
+
+### Default delimiters
+
+The following default delimiters are set for KaTeX to recognise to enforce consistency between prerendered and not-prerendered result:
+
+```
+sphinx:
+  config:
+    katex_options:
+      delimiters:
+        - {left: "$$", right: "$$", display: true}
+        - {left: "\\(", right: "\\)", display: false}
+        - {left: "\\begin{equation}", right: "\\end{equation}", display: true}
+        - {left: "\\begin{align}", right: "\\end{align}", display: true}
+        - {left: "\\begin{alignat}", right: "\\end{alignat}", display: true}
+        - {left: "\\begin{gather}", right: "\\end{gather}", display: true}
+        - {left: "\\begin{CD}", right: "\\end{CD}", display: true}
+        - {left: "\\[", right: "\\]", display: true}
+        - {left: "$", right: "$", display: false}
+        - {left: "\\begin{align*}", right: "\\end{align*}", display: true}
+        - {left: "\\begin{equation*}", right: "\\end{equation*}", display: true}
+        - {left: "\\begin{alignat*}", right: "\\end{alignat*}", display: true}
+        - {left: "\\begin{gather*}", right: "\\end{gather*}", display: true}
+```
+
+If other delimiters are preferred, add the complete preferred list to `katex_options.delimiters` in your `_config.yml` file.
 
 ## Contribute
 
