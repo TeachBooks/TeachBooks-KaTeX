@@ -116,7 +116,7 @@ Furthermore, the following changes are made compared to the defaults from [sphin
 | `katex_options.trust` | `False` | `True` | Enables KaTeX commands starting with `html`, such as `\htmlClass` for custom styling. |
 | `katex_options.strict` | `True` | `False` | Disables stopping on rendering errors or warnings, allowing builds to continue even if some math fails to render. |
 | `katex_options.globalGroup` | `False` | `True` | Makes macros defined in math available in later math on the same page, as with MathJax. See [Macros defined in math](#macros-defined-in-math). |
-| `katex_options.delimiters` | Not defined | See [Default delimiters](#default-delimiters) | Enables many  |
+| `katex_options.delimiters` | Not defined | See [Default delimiters](#default-delimiters) | To enforce consistency between prerendering and not-prerendering and original MathJax result. |
 | `katex_options.macros.\class` | Not defined | `\htmlClass{#1}{#2}` | Provides a MathJax-compatible `\class` macro for adding CSS classes to math expressions. |
 | `katex_custom_css` | CSS provided by [sphinxcontrib.katex](https://sphinxcontrib-katex.readthedocs.io/) | `teachbooks-katex-math.css` (if not overridden by user in Sphinx configuration.) | Loads TeachBooks-specific styling for mathematics rendering. User values are not overridden. |
 
