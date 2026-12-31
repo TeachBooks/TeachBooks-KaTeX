@@ -16,6 +16,21 @@ DEFAULT_OPTIONS = {
     "trust": True,  # to enable commands starting with `html`
     "strict": False,  # to disable stopping on errors/warnings
     "globalGroup": True,  # to share macros defined in math within a page
+    "delimiters": [
+  {"left": "$$", "right": "$$", "display": True},
+  {"left": "\\(", "right": "\\)", "display": False},
+  {"left": "\\begin{equation}", "right": "\\end{equation}", "display": True},
+  {"left": "\\begin{align}", "right": "\\end{align}", "display": True},
+  {"left": "\\begin{alignat}", "right": "\\end{alignat}", "display": True},
+  {"left": "\\begin{gather}", "right": "\\end{gather}", "display": True},
+  {"left": "\\begin{CD}", "right": "\\end{CD}", "display": True},
+  {"left": "\\[", "right": "\\]", "display": True},
+  {"left": "$", "right": "$", "display": False},
+  {"left": "\\begin{align*}", "right": "\\end{align*}", "display": True},
+  {"left": "\\begin{equation*}", "right": "\\end{equation*}", "display": True},
+  {"left": "\\begin{alignat*}", "right": "\\end{alignat*}", "display": True},
+  {"left": "\\begin{gather*}", "right": "\\end{gather*}", "display": True}
+    ]
 }
 
 DEFAULT_MACROS = {
@@ -336,7 +351,7 @@ def setup(app: Sphinx):
     app.connect('source-read', replace_text_in_source)
     # replace templated macros
     app.connect("source-read", on_source_read)
-
+    
     return {}
 
 def match_at(text, pos, parts):
@@ -428,6 +443,9 @@ def on_source_read(app, docname, source):
     for template, replacement in app.env.source_replacements:
         source[0] = replace(source[0], template, replacement)
 
+    # also replace {align} with {align*}
+    source[0] = tidy_align(add_notag(source[0]))
+
 def take_one(text, pos):
     """End of the next token or {group}, as TeX reads an undelimited argument."""
     token = re.compile(r"\\[A-Za-z]+|\\.|.", re.S)
@@ -438,3 +456,66 @@ def take_one(text, pos):
         if depth <= 0:
             return pos if depth == 0 else None
     return None
+
+# Order matters: "\\" must be tried before other backslash sequences
+TOKEN = re.compile(r"""
+      \\\\\*?(?:\[[^\]]*\])?      # row break: \\, \\*, \\[2ex]
+    | \\(?:begin|end)\{[^}]*\}    # \begin{...} and \end{...}
+    | \\[a-zA-Z]+                 # other commands
+    | \\.                         # escaped characters: \%, \{, \}
+    | %[^\n]*                     # comments
+    | [{}]                        # braces
+""", re.VERBOSE)
+
+def add_notag(source):
+    insert_at = []          # positions where \notag should go
+    in_align = False
+    pos = 0
+
+    for m in TOKEN.finditer(source):
+        # Plain text between the previous token and this one
+        if in_align:
+            text = source[pos:m.start()].rstrip()
+            if text.strip():
+                row_end = pos + len(text)
+        pos = m.end()
+        tok = m.group()
+
+        if tok.startswith("%"):
+            continue
+
+        if not in_align:
+            if tok == r"\begin{align}":
+                in_align = True
+                depth, row_end, numbered_ok = 0, None, False
+            continue
+
+        # A row ends at a top-level \\ or at \end{align}
+        if depth == 0 and (tok.startswith(r"\\") or tok == r"\end{align}"):
+            if row_end is not None and not numbered_ok:
+                insert_at.append(row_end)
+            row_end, numbered_ok = None, False
+            in_align = tok != r"\end{align}"
+            continue
+
+        if tok == "{" or tok.startswith(r"\begin{"):
+            depth += 1
+        elif tok == "}" or tok.startswith(r"\end{"):
+            depth -= 1
+        elif tok in (r"\notag", r"\nonumber", r"\tag"):
+            numbered_ok = True      # leave this row alone
+        row_end = m.end()
+
+    if in_align:
+        raise ValueError(r"\begin{align} without matching \end{align}")
+
+    # Insert from the back so earlier positions stay valid
+    for i in reversed(insert_at):
+        source = source[:i] + r" \notag" + source[i:]
+    return source
+
+def tidy_align(source):
+    def clean(m):
+        block = re.sub(r"\n\s*\n", "\n", m.group())            # blank lines
+        return re.sub(r"\\\\\s*(?=\\end\{align\})", "", block)  # final \\
+    return re.sub(r"\\begin\{align\}.*?\\end\{align\}", clean, source, flags=re.DOTALL)
