@@ -7,7 +7,8 @@ TeachBooks KaTeX operates as a Sphinx extension target to TeachBooks. When you e
 1. **Loads automatically** when you enable it in your `_config.yml`;
 2. **Converts MathJax settings** from `mathjax3_config` to `katex_options` for compatibility;
 3. **Applies TeachBooks defaults** to KaTeX options and adds custom CSS;
-4. **Reports on conversion** via warnings if `show_warnings` is enabled.
+4. **Reports on conversion** via warnings if `show_warnings` is enabled;
+5. **Supports mix of prerendering and rendering of live inserted math**, provided the live insertion package (such as Thebe) is configured to look for KaTeX.
 
 ## Requirements
 

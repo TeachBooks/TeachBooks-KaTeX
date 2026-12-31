@@ -4,6 +4,7 @@ from sphinx.application import Sphinx
 from sphinx.util.fileutil import copy_asset_file
 from sphinx.config import Config
 from sphinx.errors import ExtensionError
+from sphinxcontrib.katex import copy_file, write_katex_autorenderer_file, filename_autorenderer
 
 import json5
 import re
@@ -219,8 +220,32 @@ def port_and_set_config(app: Sphinx, config: Config):
             "\nIf you would like to have (some of) these options processed, "
             "please raise an issue or open a pull request."
         )
+
     return
 
+def _fix_thebe_prerender_combo(app: Sphinx):
+    
+    # To support Thebe-generated math and trigger KaTeX,
+    # KaTeX should also be added as js scripts and such when
+    # katex_prerender is true.
+    # sphinxcontrib-katex does not do this, so the next lines are 
+    # based on that package
+    
+    if app.config.katex_prerender:
+        old_js_add = getattr(app, 'add_javascript', None)
+        add_js = getattr(app, 'add_js_file', old_js_add)
+        # KaTeX JS
+        add_js(app.config.katex_js_path)
+        copy_file(app, app.config.katex_js_path)
+        # KaTeX auto-renderer
+        add_js(app.config.katex_autorender_path)
+        copy_file(app, app.config.katex_autorender_path)
+        # Automatic math rendering and custom CSS
+        # https://github.com/KaTeX/KaTeX/blob/main/contrib/auto-render/README.md
+        write_katex_autorenderer_file(app, filename_autorenderer)
+        add_js(filename_autorenderer)
+
+    return
 
 def copy_custom_assets(app: Sphinx, exc: Exception | None) -> None:
     # Only copy when building HTML and if the build succeeded
@@ -359,6 +384,10 @@ def setup(app: Sphinx):
     # However, jupyterbook-patches has a patch `mathjax` that must be disabled, as it is not needed anymore
     # This has to occur as early as possible, as patches hooks into config-inited too
     app.connect("config-inited", disable_patch, priority=-10000000000000000000)
+    # Ensure Thebe generated math can find KaTeX
+    # uses settings from sphinxcontrib.katex from builder-inited
+    # so delay a while
+    app.connect("builder-inited", _fix_thebe_prerender_combo, priority=10000000000000000000) 
     # Enable sphinxcontrib.katex
     app.setup_extension("sphinxcontrib.katex")
     # create a registry for replacements of templated macros
